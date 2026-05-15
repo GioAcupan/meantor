@@ -156,6 +156,164 @@ def test_bug001_offline() -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Offline unit tests for BUG-003, BUG-004, BUG-005
+# ---------------------------------------------------------------------------
+
+def _ensure_backend_on_path() -> bool:
+    script_dir = Path(__file__).resolve().parent
+    backend_dir = script_dir.parent
+    if str(backend_dir) not in sys.path:
+        sys.path.insert(0, str(backend_dir))
+    if not os.environ.get("GEMINI_API_KEY"):
+        os.environ["GEMINI_API_KEY"] = "__offline_test__"
+    return True
+
+
+def test_bug003_offline() -> bool:
+    """interview.py raises 400 when question_number is not in session questions."""
+    print("\n[BUG-003 offline] next_question raises 400 for unknown question_number")
+    _ensure_backend_on_path()
+    try:
+        from fastapi import HTTPException  # type: ignore
+        from routes.interview import _SESSIONS, next_question  # type: ignore
+        from models.schemas import InterviewNextRequest, InterviewPersona  # type: ignore
+    except ImportError as exc:
+        _record("BUG-003-offline", _FAIL, f"Import error: {exc}")
+        return False
+
+    # Inject a fake session with one question
+    fake_session_id = "test-bug003-offline"
+    _SESSIONS[fake_session_id] = {
+        "active_mentor_ids": ["fake-mentor"],
+        "role_applying_for": "Engineer",
+        "company_name": "TestCo",
+        "interview_type": "mix",
+        "questions": [{"number": 1, "text": "Tell me about yourself.", "type": "behavioral"}],
+        "created_at": "2026-05-15T00:00:00Z",
+    }
+
+    req = InterviewNextRequest(
+        session_id=fake_session_id,
+        active_mentor_ids=["fake-mentor"],
+        previous_answer="My answer.",
+        question_number=999,
+        interview_type="mix",
+        interview_persona=InterviewPersona(),
+    )
+
+    try:
+        next_question(req)
+        _record("BUG-003-offline", _FAIL, "Expected HTTPException(400) but got no exception")
+        return False
+    except HTTPException as exc:
+        if exc.status_code == 400:
+            _record("BUG-003-offline", _PASS, f"Correctly raised 400 -- {exc.detail!r}")
+            return True
+        _record("BUG-003-offline", _FAIL, f"Wrong status code: {exc.status_code}")
+        return False
+    except Exception as exc:
+        _record("BUG-003-offline", _FAIL, f"Unexpected exception: {exc}")
+        return False
+    finally:
+        _SESSIONS.pop(fake_session_id, None)
+
+
+def test_bug004_offline() -> bool:
+    """/interview/feedback returns cached feedback when final_feedback is stored."""
+    print("\n[BUG-004 offline] /feedback returns cached feedback from session")
+    _ensure_backend_on_path()
+    try:
+        from routes.interview import _SESSIONS, final_feedback  # type: ignore
+        from models.schemas import InterviewFeedbackRequest  # type: ignore
+    except ImportError as exc:
+        _record("BUG-004-offline", _FAIL, f"Import error: {exc}")
+        return False
+
+    final_answer = "This is my cached final answer."
+    cached_tip = "Cached tip from session."
+    cached_hint = "Cached hint from session."
+
+    fake_session_id = "test-bug004-offline"
+    _SESSIONS[fake_session_id] = {
+        "active_mentor_ids": ["fake-mentor"],
+        "questions": [{"number": 5, "text": "Last question.", "type": "behavioral"}],
+        "final_answer": final_answer,
+        "final_feedback": {"tip": cached_tip, "approach_hint": cached_hint},
+        "created_at": "2026-05-15T00:00:00Z",
+    }
+
+    req = InterviewFeedbackRequest(
+        session_id=fake_session_id,
+        active_mentor_ids=["fake-mentor"],
+        final_answer=final_answer,
+    )
+
+    try:
+        resp = final_feedback(req)
+        tip = resp.feedback_on_final.tip
+        if tip == cached_tip:
+            _record("BUG-004-offline", _PASS, "Cached feedback returned correctly (no Gemini call)")
+            return True
+        _record("BUG-004-offline", _FAIL, f"Expected cached tip {cached_tip!r}, got {tip!r}")
+        return False
+    except Exception as exc:
+        _record("BUG-004-offline", _FAIL, f"Unexpected exception: {exc}")
+        return False
+    finally:
+        _SESSIONS.pop(fake_session_id, None)
+
+
+def test_bug005_offline() -> bool:
+    """chat() deduplicates active_mentor_ids before processing."""
+    print("\n[BUG-005 offline] chat deduplicates active_mentor_ids")
+    _ensure_backend_on_path()
+    try:
+        from routes.chat import chat  # type: ignore
+        from models.schemas import ChatRequest, ChatMessage, MentorPersona  # type: ignore
+        from services import storage as _storage  # type: ignore
+    except ImportError as exc:
+        _record("BUG-005-offline", _FAIL, f"Import error: {exc}")
+        return False
+
+    # Create a real mentor file so storage.load_mentor doesn't 404
+    fake_id = "test-bug005-offline"
+    _storage.save_mentor({
+        "id": fake_id, "source": "pdf", "name": "Test Mentor",
+        "headline": "Tester", "summary": "A test mentor.", "experience": [],
+        "education": [], "skills": [], "personality_summary": "Direct.",
+        "inferred_company_tier": "unknown", "starter_chips": ["Q1", "Q2"],
+        "raw_text": "test", "created_at": "2026-05-15T00:00:00Z",
+    })
+
+    req = ChatRequest(
+        active_mentor_ids=[fake_id, fake_id, fake_id],
+        messages=[ChatMessage(role="user", content="Hello")],
+        persona=MentorPersona(),
+    )
+
+    # After calling chat(), the request.active_mentor_ids should be deduped to [fake_id]
+    # But the Gemini call will fail (offline). We can verify the dedup happened by checking
+    # that only 1 mentor was loaded (if Gemini fails the loop still ran only once).
+    # We test the dedup by checking the mutated request.
+    try:
+        chat(req)
+        # If Gemini somehow worked, verify 1 response
+        _record("BUG-005-offline", _FAIL, "Chat succeeded unexpectedly (test expects offline)")
+        return False
+    except Exception:
+        pass  # Expected — Gemini not available offline
+
+    # The key assertion: after entering chat(), active_mentor_ids must be deduped
+    if req.active_mentor_ids == [fake_id]:
+        _storage.delete_mentor(fake_id)
+        _record("BUG-005-offline", _PASS, "active_mentor_ids correctly deduped to 1 item before processing")
+        return True
+    _storage.delete_mentor(fake_id)
+    _record("BUG-005-offline", _FAIL, f"Dedup did not happen: {req.active_mentor_ids}")
+    return False
+
+
+# ---------------------------------------------------------------------------
 # Server tests
 # ---------------------------------------------------------------------------
 
@@ -384,7 +542,11 @@ def run_offline_tests() -> bool:
     print("=" * 60)
     print("OFFLINE TESTS (no server required)")
     print("=" * 60)
-    return test_bug001_offline()
+    ok = test_bug001_offline()
+    ok &= test_bug003_offline()
+    ok &= test_bug004_offline()
+    ok &= test_bug005_offline()
+    return ok
 
 
 def run_server_tests() -> bool:
