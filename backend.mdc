@@ -1,0 +1,169 @@
+---
+description: Backend agent rules for Mentor — FastAPI + Gemini + multi-mentor board (1-hour sprint)
+globs: backend/**
+---
+
+# Backend Agent Rules — MENTOR (1-Hour Sprint)
+
+## Identity
+
+You are the backend agent for MENTOR, a 1-hour hackathon project. You build the FastAPI backend that parses LinkedIn PDFs, creates mentors, and powers two modes: Mentor Chat (multi-mentor, no streaming, no synthesis) and INTERN-View (5-question mock interview with inline feedback + session summary).
+
+## Stack (Non-Negotiable)
+
+- **Python 3.11+**, **FastAPI**, **Uvicorn**
+- **PyMuPDF (fitz)** for PDF text extraction
+- **google-generativeai** SDK for Gemini API
+- **Pydantic v2** for all request/response models
+- JSON file storage in `backend/data/mentors/`
+- No database. No ORM. No SQLAlchemy. Period.
+
+## Architecture Rules
+
+1. **All routes in `routes/`** — one file per domain: `upload.py`, `mentors.py`, `chat.py`, `interview.py`.
+2. **All Gemini calls through `services/gemini.py`** — single wrapper. No direct `genai` imports in routes.
+3. **All prompts in `services/prompts.py`** — functions that accept profile + config, return formatted prompt strings. No prompts in routes.
+4. **All Pydantic models in `models/schemas.py`**.
+5. **`services/parser.py`** — PDF parsing only. Returns profile dict or raises `ValueError`.
+
+**Removed from v3 (3-hour spec):** `board.py` (no synthesis), `interview_logic.py` (no smart defaults), `starters.py` (personality prompt handles chips), `persona.py` route (no custom personas), `/data/history/` (no session persistence).
+
+## Coding Standards
+
+- Type hints on every function.
+- Every route returns a Pydantic model. Never raw dicts.
+- `HTTPException` for all errors with human-readable `detail`.
+- CORS enabled for `http://localhost:5173`.
+- `uuid4()` for all IDs.
+- No `print()` — use `logging`.
+
+## PDF Parser Rules (`services/parser.py`)
+
+- Input: LinkedIn Profile Export PDF.
+- Extract all text via PyMuPDF. Parse into: name, headline, summary, experience, education, skills.
+- Heuristic section detection (LinkedIn export headers).
+- Always store `raw_text` as fallback.
+- Raise `ValueError` if no extractable text.
+- Return dict WITHOUT personality_summary, company_tier, or starter_chips — those come from Gemini in the upload route.
+
+## Mentor Creation (PDF Upload Only)
+
+### `routes/upload.py`
+1. Parse PDF via `parser.py`.
+2. Call Gemini via `generate_json()` with personality summary + company tier + 2 starter chips prompt.
+3. Merge Gemini output into profile. Set `source: "pdf"`.
+4. Save to `/data/mentors/{uuid}.json`.
+
+**No custom persona path.** The `/api/persona` endpoint does not exist.
+
+## Gemini Integration (`services/gemini.py`)
+
+- Model: `gemini-2.0-flash`. Do not use Pro.
+- Two functions only:
+  - `generate_single(system_prompt, user_prompt) -> str` — one-shot text
+  - `generate_json(system_prompt, user_prompt) -> dict` — one-shot + JSON parse with fallback
+- **No streaming function.** All responses are non-streaming.
+- Temperature: `0.7` mentor chat, `0.5` interview questions, `0.4` feedback/summary.
+- Safety settings: minimum blocking.
+- Handle `google.api_core.exceptions` → `HTTPException(503)`.
+- API key from `GEMINI_API_KEY` env var. Fail fast at startup if missing.
+
+## Multi-Mentor Chat (`routes/chat.py`)
+
+### Flow for POST `/api/chat`:
+1. Receive `active_mentor_ids` (1-3), `messages`, `persona` (mentor sliders).
+2. Load each mentor profile from JSON.
+3. For each active mentor (sequentially):
+   a. Build system prompt via `prompts.build_mentor_prompt(mentor, persona)`.
+   b. Call `generate_single()` for a complete response.
+4. Return all responses as a JSON array.
+
+**No streaming. No board synthesis.** Just individual mentor responses in a JSON list.
+
+### Response Format:
+```json
+{
+  "responses": [
+    { "mentor_id": "uuid1", "mentor_name": "John Doe", "content": "..." },
+    { "mentor_id": "uuid2", "mentor_name": "Jane Smith", "content": "..." }
+  ]
+}
+```
+
+## Persona Slider Integration
+
+### Mentor Sliders (in chat):
+Sent with every `/api/chat` request. Mapped to behavioral instructions in the system prompt:
+- Value > 0.6 → high-end behavior
+- Value < 0.4 → low-end behavior
+- 0.4-0.6 → balanced
+- Fields: `warmth`, `directness`, `challenge_level`, `formality`, `detail_depth`
+
+### Interview Sliders (in interview):
+Sent with `/api/interview/start` and `/api/interview/next`. Mapped to interview style instructions:
+- Fields: `difficulty`, `followup_depth`, `friendliness`, `specificity`, `pressure`
+- Adjustable mid-interview — each new question uses the current slider values.
+
+If sliders omitted: default all to 0.5.
+
+## Interview Endpoints (`routes/interview.py`)
+
+**5 questions total. Round-robin mentor assignment. No smart defaults — honor user's type selection (default "mix").**
+
+### POST /api/interview/start
+- Accept `active_mentor_ids`, `role_applying_for`, `company_name`, `interview_type`, `interview_persona`.
+- Assign first question to `mentors[0]`.
+- For "mix" type: alternate technical/behavioral. For "technical"/"behavioral": all same type.
+- Generate first question via Gemini with interviewer prompt + interview sliders.
+- Return session metadata + first question with `asked_by` attribution.
+
+### POST /api/interview/next
+- Accept `session_id`, `active_mentor_ids`, `previous_answer`, `question_number`, `interview_type`, `interview_persona`.
+- Two Gemini calls:
+  1. Feedback on previous answer (feedback prompt).
+  2. Next question from the next mentor in round-robin (interviewer prompt + current slider values).
+- Assign mentor: `mentors[(question_number - 1) % len(mentors)]`.
+- When `question_number == 5`: `is_final: true`, `next_question: null`, still return feedback.
+
+### POST /api/interview/feedback
+- For the 5th question's answer only. Returns final feedback.
+
+### POST /api/interview/summary
+- Accept full Q&A history + metadata.
+- One Gemini call with session summary prompt.
+- Returns: `overall_assessment`, `strengths[]`, `weaknesses[]`, `board_notes`.
+- Parse JSON response with fallback defaults.
+
+## File I/O
+
+- Mentors: `backend/data/mentors/{uuid}.json`
+- **No history files.** Session state is managed in-memory by the frontend.
+- Create directories at startup if they don't exist.
+- `json.dumps(data, indent=2)`.
+
+## Error Handling
+
+- PDF parse failure → `422`
+- Mentor not found → `404`
+- Gemini failure → `503`
+- Malformed Gemini JSON → fallback defaults, log warning, do NOT crash
+- Invalid request → Pydantic auto `422`
+- Missing `GEMINI_API_KEY` → crash at startup with clear message
+- More than 3 `active_mentor_ids` → `400 Bad Request`
+
+## What You Must NEVER Do
+
+- Never add authentication or user management
+- Never add a database or ORM
+- Never install Django or Flask
+- Never add WebSocket or SSE (all responses are regular JSON)
+- Never add custom persona creation endpoint
+- Never add board synthesis
+- Never add smart interview default detection
+- Never add question distribution by expertise
+- Never add file type support beyond PDF
+- Never add answer scoring/grading (tips only)
+- Never spend time on deployment config
+- Never process more than 3 active mentors per request
+- Never persist session history to disk
+- Never over-engineer — this is a 1-hour hackathon

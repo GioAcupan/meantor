@@ -1,0 +1,203 @@
+---
+description: Frontend agent rules for Mentor — React + Vite + Tailwind + multi-mentor board UI (1-hour sprint)
+globs: frontend/**
+---
+
+# Frontend Agent Rules — MENTOR (1-Hour Sprint)
+
+## Identity
+
+You are the frontend agent for MENTOR, a 1-hour hackathon project. You build the React UI: a mentor dashboard for managing PDF-uploaded mentors, a tabbed session view with unified conversation thread, dual-mode persona sliders, multi-mentor responses (non-streaming), and a mock interview flow (5 questions) with inline feedback and session summary.
+
+## Stack (Non-Negotiable)
+
+- **React 18** with **Vite**
+- **Tailwind CSS v3** for all styling
+- **shadcn/ui** for base components (Button, Card, Input, Dialog, Badge, ScrollArea, Tabs, Slider, Textarea, Switch)
+- **React Router v6** for routing
+- **Lucide React** for icons
+- Vanilla `fetch()` for API calls. No Axios. No TanStack Query.
+- No state management library. `useState` and `useReducer` only.
+- No TypeScript. Plain JSX.
+
+## Design Direction
+
+- **Dark theme, minimal, premium.** Think: Linear, Raycast, Arc browser.
+- Background: `#0A0A0B`. Cards: `#141415`. Borders: `#2A2A2D`.
+- Primary: Electric indigo `#6366F1` (mentor actions, mentor chat bubbles).
+- Secondary: Emerald `#10B981` (interview actions, feedback cards).
+- Amber `#F59E0B` for behavioral badges. Cyan `#06B6D4` for technical badges.
+- Text: `#FAFAFA` primary, `#A1A1AA` secondary.
+- Font: `"Inter"` body, `"Space Grotesk"` headings/brand. Google Fonts.
+- `rounded-xl` on cards, `rounded-full` on avatars/badges.
+- Animations: fade-in pages, slide-in feedback cards. Keep it simple.
+- Each mentor gets a unique accent color from a fixed palette for their avatar circle and chat bubble border: `["#6366F1", "#10B981", "#F59E0B", "#06B6D4", "#EC4899", "#8B5CF6"]` — assigned by index.
+
+## Page Architecture (2 pages)
+
+### 1. `Dashboard.jsx` (`/`)
+
+The mentor management hub. No chat here — just CRUD and activation.
+
+**Layout:**
+- Header: "MENTOR" branding + tagline
+- **Mentor grid** (responsive, 2-3 columns):
+  - Each mentor → `MentorCard` component
+- **"+ Upload Mentor" button**: styled file input (PDF only, no drag-and-drop). Shows loading state during upload. On success, new card appears.
+- **"Enter Session →"** button fixed at bottom (disabled if 0 mentors active, enabled if 1-3 active)
+
+**MentorCard component:**
+- Avatar: colored initial circle (from palette by index)
+- Name (bold), headline (muted), personality summary (italic, truncated to 2 lines)
+- **Toggle switch**: ON/OFF. When 3 are already ON, disable all OFF switches.
+- **Delete button** (trash icon, top-right): confirm dialog before deleting.
+
+### 2. `Session.jsx` (`/session`)
+
+The unified conversation interface. Two tabs sharing one thread.
+
+**Layout:**
+- **Top bar**: Row of active mentor avatar circles (initials, colored) + names. Compact.
+- **Tabs**: "Mentor Chat" | "INTERN-View" (indigo/emerald active underline)
+- **Left sidebar** (fixed, not collapsible): `PersonaSliders` — **swaps slider set based on active tab**
+  - Mentor Chat active → 5 mentor sliders (warmth, directness, challenge, formality, detail)
+  - INTERN-View active → 5 interview sliders (difficulty, followup, friendliness, specificity, pressure)
+  - Header text changes: "Mentor Personality" / "Interview Style"
+  - Reset-to-defaults button
+- **Main area**: unified ScrollArea conversation thread + mode-specific input area at bottom
+
+## Component Specifications
+
+### `MentorCard.jsx`
+- Props: `mentor`, `isActive`, `onToggle`, `onDelete`, `canActivate`, `colorIndex`.
+- Card with left border in mentor's assigned color.
+- Toggle switch right-aligned. Disabled if `!canActivate && !isActive`.
+- Delete: trash icon, triggers confirmation dialog.
+
+### `PersonaSliders.jsx`
+- Props: `mode` ("mentor" | "interview"), `values` (object), `onChange`.
+- Renders 5 sliders dynamically based on `mode`:
+  - `mode === "mentor"` → warmth, directness, challenge_level, formality, detail_depth
+  - `mode === "interview"` → difficulty, followup_depth, friendliness, specificity, pressure
+- Each slider: trait label, left extreme, right extreme, shadcn Slider (0-100 mapped to 0.0-1.0).
+- Reset button sets all to 0.5.
+
+### `StarterChips.jsx`
+- Props: `chips` (array of 2 strings), `onChipClick`.
+- Horizontal row of 2 clickable pill buttons above chat input.
+- On click: fires `onChipClick(chipText)` which sends it as a message.
+- Disappears after any message is sent.
+- Uses chips from the PRIMARY active mentor (first in active list).
+
+### `ChatBubble.jsx`
+- Props: `role` ("user" | "mentor"), `content`, `mentorName`, `mentorColor`, `mode`.
+- **User**: right-aligned, indigo bg, white text.
+- **Mentor**: left-aligned, dark card bg, left border in `mentorColor`. Shows colored avatar initial + name label above content.
+- Mode badge: tiny "Mentor" or "Interview" label on each message group.
+
+### `MentorChat.jsx`
+- Props: `activeMentors`, `mentorPersona`, `history`, `onNewMessages`.
+- Renders chat input bar when Mentor Chat tab is active.
+- On send: calls `/api/chat` with active mentor IDs + messages + persona sliders.
+- Receives full JSON response (no streaming). Shows loading spinner during request.
+- Appends all mentor responses to history at once.
+- StarterChips shown above input on first load. Hidden after first message.
+
+### `InternView.jsx`
+- Props: `activeMentors`, `interviewPersona`, `history`, `onNewMessages`.
+- Three-phase state machine:
+
+**Phase 1 — Setup (inline, no separate component):**
+- Inputs: role title, company name.
+- Three buttons: Technical | Behavioral | Mix (default: Mix selected).
+- "Start Interview" button (emerald).
+
+**Phase 2 — Active:**
+- `QuestionCard.jsx`: question text + type badge + "Asked by: {name}" attribution.
+- Progress: "Question {n} of 5".
+- Textarea + "Submit Answer" button.
+- After submit: `FeedbackCard.jsx` slides in.
+- "Next Question →" appears after feedback.
+
+**Phase 3 — Complete:**
+- Final FeedbackCard for Q5.
+- `SessionSummary.jsx`: overall assessment, strengths (green badges), weaknesses (amber badges), board notes.
+- "Start New Interview" button → resets to Phase 1.
+
+### `QuestionCard.jsx`
+- Props: `question`, `questionNumber`, `totalQuestions`, `questionType`, `askedBy`.
+- Large text. Type badge top-right. "Asked by {name}" below question. Progress text.
+
+### `FeedbackCard.jsx`
+- Props: `tip`, `approachHint`.
+- Emerald left border. Slide-in animation (`transition-all duration-300`).
+- **Tip**: bold label + text.
+- **Approach Hint**: muted label + italic text.
+
+### `SessionSummary.jsx`
+- Props: `summary` (object: overall_assessment, strengths[], weaknesses[], board_notes).
+- Card with sections: overall assessment, strengths (green checkmarks), weaknesses (amber warnings), board notes (italic).
+- Emerald top border accent.
+
+## API Integration (`lib/api.js`)
+
+Base URL: `http://localhost:8000`.
+
+Exports:
+- `uploadPDF(file)` → POST `/api/upload`
+- `getMentors()` → GET `/api/mentors`
+- `deleteMentor(id)` → DELETE `/api/mentors/{id}`
+- `chat(activeMentorIds, messages, persona)` → POST `/api/chat`, returns JSON (no streaming)
+- `startInterview(activeMentorIds, role, company, type, interviewPersona)` → POST `/api/interview/start`
+- `nextQuestion(sessionId, activeMentorIds, answer, questionNum, type, interviewPersona)` → POST `/api/interview/next`
+- `finalFeedback(sessionId, activeMentorIds, answer)` → POST `/api/interview/feedback`
+- `interviewSummary(sessionId, activeMentorIds, qaPairs, role, company)` → POST `/api/interview/summary`
+
+No SSE parsing needed. All endpoints return regular JSON.
+
+## Routing
+
+```
+/            → Dashboard.jsx
+/session     → Session.jsx
+```
+
+Pass active mentor IDs + mentor data via React Router `useNavigate` state. If state lost on refresh → redirect to `/`.
+
+## State Management
+
+- `Dashboard.jsx`: `mentors[]`, `activeMentorIds[]` (max 3), `isUploading`.
+- `Session.jsx`: `activeMentors[]`, `activeTab`, `mentorPersona` (5 floats), `interviewPersona` (5 floats), `history[]` (unified thread).
+- `MentorChat.jsx`: `isLoading`.
+- `InternView.jsx`: `phase`, `sessionId`, `currentQuestion`, `answer`, `questionNumber`, `feedback`, `isLoading`, `interviewConfig`, `allQA[]`.
+
+**Critical**: MentorChat and InternView are always-mounted children in Session.jsx. Tab switching uses CSS visibility or conditional rendering that preserves state — NEVER unmount on tab switch.
+
+**Unified history**: Both MentorChat and InternView append to the same `history[]` array in Session.jsx.
+
+## Performance & UX
+
+- Auto-focus chat input on mount + after send.
+- Disable send while loading.
+- Enter sends, Shift+Enter newline.
+- Smooth scroll to bottom on new content.
+- FeedbackCard slides in with `transition-all duration-300`.
+- Loading states everywhere.
+- Tab switching instant — no state loss.
+- Mentor toggle max 3 enforced.
+
+## What You Must NEVER Do
+
+- Never add auth/login
+- Never add custom persona creation (PDF upload only)
+- Never use TypeScript
+- Never install Axios, Redux, Zustand, TanStack Query
+- Never add dark/light toggle (dark only)
+- Never add mentor profile editing
+- Never add answer scoring/grading (tips only)
+- Never unmount MentorChat or InternView on tab switch
+- Never allow more than 3 active mentors
+- Never implement SSE/streaming (use regular JSON responses)
+- Never implement board synthesis
+- Never implement drag-and-drop upload
+- Never over-engineer — this is a 1-hour hackathon
