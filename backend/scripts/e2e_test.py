@@ -52,10 +52,17 @@ def main() -> int:
 
     print("2. upload", PDF.name)
     status, data = upload_pdf()
-    print(f"   status={status} fallback={data.get('fallback')} name={data.get('mentor', {}).get('name')}")
+    mentor_name = data.get("mentor", {}).get("name")
+    print(f"   status={status} fallback={data.get('fallback')} name={mentor_name}")
+    if status not in (200, 201):
+        print(f"FAIL: upload returned {status} (expected 200)")
+        return 1
     mentor_id = data["mentor_id"]
     if not mentor_id:
         print("FAIL: no mentor_id")
+        return 1
+    if mentor_name == "Unknown":
+        print("FAIL: name=Unknown — BUG-001 regression")
         return 1
 
     print("3. list mentors")

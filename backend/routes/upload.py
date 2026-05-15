@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from models.schemas import Mentor, UploadResponse
 from services import gemini, parser, prompts, storage
@@ -21,6 +21,11 @@ _ALLOWED_TIERS = {"big_tech", "mid_market", "startup", "unknown"}
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+_NAME_RE = re.compile(
+    r"^[A-Z][a-zA-Z'\-\.]+(?:\s+[A-Z][a-zA-Z'\-\.]+){1,3}$"
+)
 
 
 def _coerce_personality(ai_payload: dict[str, Any]) -> dict[str, Any]:
@@ -41,27 +46,45 @@ def _coerce_personality(ai_payload: dict[str, Any]) -> dict[str, Any]:
             else "How do you approach making a tough decision?"
         )
 
+    # Optional name/headline fields (only present when extract_name=True was used)
+    ai_name = str(ai_payload.get("name") or "").strip()
+    ai_headline = str(ai_payload.get("headline") or "").strip()
+
     return {
         "personality_summary": summary
         or "Experienced professional with a pragmatic, direct communication style.",
         "inferred_company_tier": tier,
         "starter_chips": chips,
+        "ai_name": ai_name,
+        "ai_headline": ai_headline,
     }
 
 
 def _build_mentor_from_profile(profile: dict[str, Any]) -> Mentor:
+    name_unknown = not profile.get("name") or profile.get("name") == "Unknown"
     ai_payload = gemini.generate_json(
-        system=prompts.personality_system_prompt(),
+        system=prompts.personality_system_prompt(extract_name=name_unknown),
         user=prompts.personality_user_prompt(profile),
         temperature=0.4,
     )
     enriched = _coerce_personality(ai_payload)
 
+    # Backfill name/headline from Gemini when the heuristic failed
+    resolved_name = profile.get("name") or "Unknown"
+    resolved_headline = profile.get("headline", "")
+    if resolved_name == "Unknown":
+        ai_name = enriched.get("ai_name", "")
+        if ai_name and _NAME_RE.match(ai_name):
+            resolved_name = ai_name
+            logger.info("Name resolved by Gemini: %r", resolved_name)
+        if not resolved_headline and enriched.get("ai_headline"):
+            resolved_headline = enriched["ai_headline"]
+
     return Mentor(
         id=str(uuid4()),
         source="pdf",
-        name=profile.get("name") or "Unknown",
-        headline=profile.get("headline", ""),
+        name=resolved_name,
+        headline=resolved_headline or profile.get("headline", ""),
         summary=profile.get("summary", ""),
         experience=profile.get("experience", []),
         education=profile.get("education", []),
@@ -116,15 +139,11 @@ async def upload_pdf(file: UploadFile = File(...)) -> Any:
         logger.warning("PDF parse failed (%s); returning mock mentor fallback", exc)
         mentor = _mock_mentor(str(exc))
         storage.save_mentor(mentor.model_dump())
-        payload = UploadResponse(
+        return UploadResponse(
             mentor_id=mentor.id,
             mentor=mentor,
             fallback=True,
             warning="Could not parse LinkedIn data from this PDF — using mock personality",
-        )
-        return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            content=payload.model_dump(),
         )
 
     try:
@@ -135,15 +154,11 @@ async def upload_pdf(file: UploadFile = File(...)) -> Any:
         logger.exception("Personality generation failed: %s", exc)
         mentor = _mock_mentor(f"AI personality generation failed: {exc}")
         storage.save_mentor(mentor.model_dump())
-        payload = UploadResponse(
+        return UploadResponse(
             mentor_id=mentor.id,
             mentor=mentor,
             fallback=True,
             warning="PDF parsed but personality generation failed — using mock personality",
-        )
-        return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            content=payload.model_dump(),
         )
 
     storage.save_mentor(mentor.model_dump())

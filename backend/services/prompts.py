@@ -54,8 +54,8 @@ _INTERVIEW_SLIDERS = {
 }
 
 
-def personality_system_prompt() -> str:
-    return (
+def personality_system_prompt(extract_name: bool = False) -> str:
+    base = (
         "You are a profile analyst. Given LinkedIn-style profile data, you produce "
         "a tight personality model.\n\n"
         "Return ONLY valid JSON with exactly these keys:\n"
@@ -65,16 +65,34 @@ def personality_system_prompt() -> str:
         "[0] profile-specific question someone might ask this mentor, "
         "[1] universal mentor question.\n"
     )
+    if extract_name:
+        base += (
+            '  "name": the person\'s full name extracted from the raw profile text '
+            "(first and last name only, Title Case). Return empty string if not found.\n"
+            '  "headline": the person\'s professional headline / current role title '
+            "(1 line). Return empty string if not found.\n"
+        )
+    return base
 
 
 def personality_user_prompt(profile: dict[str, Any]) -> str:
-    return (
-        f"Name: {profile.get('name', 'Unknown')}\n"
-        f"Headline: {profile.get('headline', '')}\n"
-        f"Summary: {profile.get('summary', '')}\n"
-        f"Experience:\n{_format_experience(profile.get('experience', []))}\n"
-        f"Skills: {_format_skills(profile.get('skills', []))}\n"
-    )
+    name = profile.get("name", "Unknown")
+    lines = [
+        f"Name: {name}",
+        f"Headline: {profile.get('headline', '')}",
+        f"Summary: {profile.get('summary', '')}",
+        f"Experience:\n{_format_experience(profile.get('experience', []))}",
+        f"Skills: {_format_skills(profile.get('skills', []))}",
+    ]
+    # When the heuristic could not find a name, include a raw text excerpt so
+    # Gemini can locate it. Limit to ~2000 chars to avoid prompt bloat.
+    if name == "Unknown":
+        raw = (profile.get("raw_text") or "").strip()
+        if raw:
+            lines.append(
+                f"\nRaw profile text (first 2000 chars):\n{raw[:2000]}"
+            )
+    return "\n".join(lines)
 
 
 def build_mentor_chat_prompt(mentor: dict[str, Any], persona: dict[str, float]) -> str:

@@ -16,6 +16,9 @@ _MAX_MENTORS = 3
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
+    # Deduplicate while preserving order
+    request.active_mentor_ids = list(dict.fromkeys(request.active_mentor_ids))
+
     if not request.active_mentor_ids:
         raise HTTPException(status_code=400, detail="At least one active mentor is required")
     if len(request.active_mentor_ids) > _MAX_MENTORS:

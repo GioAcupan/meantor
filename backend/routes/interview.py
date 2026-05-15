@@ -59,14 +59,17 @@ def _load_mentor_or_404(mentor_id: str) -> dict[str, Any]:
     return mentor
 
 
-def _validate_active_mentors(active_mentor_ids: list[str]) -> None:
-    if not active_mentor_ids:
+def _validate_active_mentors(active_mentor_ids: list[str]) -> list[str]:
+    """Deduplicate and validate the mentor ID list. Returns the deduplicated list."""
+    deduped = list(dict.fromkeys(active_mentor_ids))
+    if not deduped:
         raise HTTPException(status_code=400, detail="At least one active mentor is required")
-    if len(active_mentor_ids) > _MAX_MENTORS:
+    if len(deduped) > _MAX_MENTORS:
         raise HTTPException(
             status_code=400,
             detail=f"At most {_MAX_MENTORS} active mentors are allowed",
         )
+    return deduped
 
 
 def _generate_question(
@@ -112,7 +115,7 @@ def _generate_feedback(
 
 @router.post("/start", response_model=InterviewStartResponse)
 def start(request: InterviewStartRequest) -> InterviewStartResponse:
-    _validate_active_mentors(request.active_mentor_ids)
+    request.active_mentor_ids = _validate_active_mentors(request.active_mentor_ids)
 
     session_id = str(uuid4())
     mentor_id = _pick_mentor(request.active_mentor_ids, question_number=1)
@@ -154,7 +157,7 @@ def start(request: InterviewStartRequest) -> InterviewStartResponse:
 
 @router.post("/next", response_model=InterviewNextResponse)
 def next_question(request: InterviewNextRequest) -> InterviewNextResponse:
-    _validate_active_mentors(request.active_mentor_ids)
+    request.active_mentor_ids = _validate_active_mentors(request.active_mentor_ids)
 
     session = _SESSIONS.get(request.session_id)
     if not session:
@@ -166,14 +169,23 @@ def next_question(request: InterviewNextRequest) -> InterviewNextResponse:
         None,
     )
     if previous is None:
-        previous = asked_questions[-1] if asked_questions else None
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"question_number {request.question_number} not found in this session. "
+                f"Valid numbers: {[int(q.get('number', 0)) for q in asked_questions]}"
+            ),
+        )
 
-    previous_text = previous.get("text", "") if previous else ""
-    previous_type = previous.get("type", "behavioral") if previous else "behavioral"
+    previous_text = previous.get("text", "")
+    previous_type = previous.get("type", "behavioral")
 
     feedback = _generate_feedback(previous_text, previous_type, request.previous_answer)
 
     if request.question_number >= _TOTAL_QUESTIONS:
+        # Cache the final feedback so /interview/feedback can return it idempotently.
+        session["final_feedback"] = feedback.model_dump()
+        session["final_answer"] = request.previous_answer
         return InterviewNextResponse(
             feedback_on_previous=feedback,
             next_question=None,
@@ -216,12 +228,20 @@ def final_feedback(request: InterviewFeedbackRequest) -> InterviewFeedbackRespon
     if not session:
         raise HTTPException(status_code=404, detail="Interview session not found")
 
+    # Return cached final feedback if /next already generated it for the same answer
+    cached = session.get("final_feedback")
+    if cached and session.get("final_answer") == request.final_answer:
+        return InterviewFeedbackResponse(feedback_on_final=Feedback(**cached))
+
     last_question = (session.get("questions") or [{}])[-1]
     feedback = _generate_feedback(
         question=last_question.get("text", ""),
         question_type=last_question.get("type", "behavioral"),
         answer=request.final_answer,
     )
+    # Persist so subsequent calls are also idempotent
+    session["final_feedback"] = feedback.model_dump()
+    session["final_answer"] = request.final_answer
     return InterviewFeedbackResponse(feedback_on_final=feedback)
 
 
