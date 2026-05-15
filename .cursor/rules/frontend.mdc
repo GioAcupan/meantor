@@ -1,10 +1,13 @@
 ---
 description: Meantor frontend design system — Forest Deep emerald, Verdant gradient, glassmorphism, pill shape language. Stack is React (Vite) + Tailwind + shadcn/ui. Always follow when writing or editing UI/CSS/HTML/JSX/TSX/Vue/Svelte.
-globs: **/*.{css,scss,sass,less,html,htm,jsx,tsx,js,ts,vue,svelte,astro,mdx}
+globs: frontend/**/*.{css,scss,sass,less,html,htm,jsx,tsx,js,ts,vue,svelte,astro,mdx}
 alwaysApply: true
 ---
 
 # Frontend Rules
+- Scope: React (Vite), Tailwind, shadcn/ui in `frontend/`.
+- Restriction: NEVER touch the `backend/` directory.
+- API: Use the Vite proxy (`/api`) to talk to the FastAPI backend on port 8000.
 - Use **Tailwind** + **shadcn/ui** for speed.
 - Priority: Working local CRUD beats complex state management.
 - Product scope: mentor dashboard, PDF-uploaded mentors, tabbed session view, unified conversation thread, persona sliders, non-streaming multi-mentor responses, and a 5-question mock interview flow.

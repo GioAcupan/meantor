@@ -1,6 +1,6 @@
 ---
-description: Backend agent rules for Mentor — FastAPI + Gemini + multi-mentor board (1-hour sprint)
-globs: backend/**
+description: Rules for FastAPI Backend Development
+globs: backend/**/*
 ---
 
 # Backend Agent Rules — MENTOR (1-Hour Sprint)

@@ -1,0 +1,31 @@
+# Dependencies
+node_modules
+frontend/node_modules
+backend/venv
+venv
+
+# Frontend build output
+frontend/dist
+
+# Production
+dist
+build
+
+# Local env
+.env
+.env.*
+!.env.example
+
+# Local data
+backend/data/mentors/*.json
+!backend/data/mentors/.gitkeep
+
+# Logs
+*.log
+
+# TypeScript
+*.tsbuildinfo
+
+# OS
+.DS_Store
+Thumbs.db
