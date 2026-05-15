@@ -1,65 +1,66 @@
-import { Bot, FileText, MessageSquareText, Server } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Dashboard } from "@/pages/Dashboard";
+import { Session } from "@/pages/Session";
+import {
+  DEFAULT_INTERVIEW_PERSONA,
+  DEFAULT_INTERVIEW_SESSION,
+  DEFAULT_MENTOR_PERSONA,
+  type HistoryEntry,
+  type InterviewPersona,
+  type InterviewSessionState,
+  type Mentor,
+  type MentorPersona,
+  type SessionTab,
+} from "@/lib/types";
 
-const milestones = [
-  {
-    icon: FileText,
-    title: "PDF mentors",
-    copy: "Upload LinkedIn PDFs and save parsed mentor JSON locally.",
-  },
-  {
-    icon: MessageSquareText,
-    title: "Mentor Chat",
-    copy: "Send one question and receive non-streaming responses from active mentors.",
-  },
-  {
-    icon: Bot,
-    title: "INTERN-View",
-    copy: "Run a five-question mock interview with qualitative feedback.",
-  },
-  {
-    icon: Server,
-    title: "FastAPI backend",
-    copy: "Use the Vite /api proxy to reach the Python server on port 8000.",
-  },
-];
+type View = "dashboard" | "session";
 
 function App() {
+  const [view, setView] = useState<View>("dashboard");
+  const [mentors, setMentors] = useState<Mentor[]>([]);
+  const [activeMentorIds, setActiveMentorIds] = useState<string[]>([]);
+  const [mentorPersona, setMentorPersona] = useState<MentorPersona>(DEFAULT_MENTOR_PERSONA);
+  const [interviewPersona, setInterviewPersona] =
+    useState<InterviewPersona>(DEFAULT_INTERVIEW_PERSONA);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [sessionTab, setSessionTab] = useState<SessionTab>("mentor");
+  const [interviewState, setInterviewState] =
+    useState<InterviewSessionState>(DEFAULT_INTERVIEW_SESSION);
+
+  const activeMentors = useMemo(
+    () => mentors.filter((m) => activeMentorIds.includes(m.id)),
+    [mentors, activeMentorIds],
+  );
+
   return (
     <>
       <div className="grain-overlay" />
       <div className="mesh-bg" />
-      <main className="relative mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-10 px-6 py-10">
-        <section className="glass-default edge-top-highlight card-meantor p-8 md:p-12">
-          <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-            <div className="max-w-3xl">
-              <p className="type-overline text-brand">FastAPI + React sprint</p>
-              <h1 className="type-display-lg gradient-text mt-3">Meantor</h1>
-              <p className="type-body-lg mt-5 text-[color:var(--text-secondary)]">
-                Upload mentor PDFs, activate up to three voices, and switch
-                between mentor chat and a five-question mock interview.
-              </p>
-            </div>
-            <a className="btn-meantor btn-meantor-gradient" href="/api/health">
-              Check API
-            </a>
-          </div>
-        </section>
-
-        <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {milestones.map((item) => (
-            <article
-              className="glass-default edge-top-highlight card-meantor p-5"
-              key={item.title}
-            >
-              <item.icon className="mb-5 h-7 w-7 text-brand" aria-hidden />
-              <h2 className="type-heading-sm">{item.title}</h2>
-              <p className="type-body-sm mt-3 text-[color:var(--text-secondary)]">
-                {item.copy}
-              </p>
-            </article>
-          ))}
-        </section>
-      </main>
+      {view === "dashboard" ? (
+        <Dashboard
+          mentors={mentors}
+          setMentors={setMentors}
+          activeMentorIds={activeMentorIds}
+          setActiveMentorIds={setActiveMentorIds}
+          onEnterSession={() => setView("session")}
+        />
+      ) : (
+        <Session
+          activeMentors={activeMentors}
+          activeMentorIds={activeMentorIds}
+          mentorPersona={mentorPersona}
+          setMentorPersona={setMentorPersona}
+          interviewPersona={interviewPersona}
+          setInterviewPersona={setInterviewPersona}
+          history={history}
+          setHistory={setHistory}
+          sessionTab={sessionTab}
+          setSessionTab={setSessionTab}
+          interviewState={interviewState}
+          setInterviewState={setInterviewState}
+          onBack={() => setView("dashboard")}
+        />
+      )}
     </>
   );
 }
