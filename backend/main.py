@@ -1,12 +1,11 @@
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
-from models.schemas import HealthResponse
 
 DATA_DIR = Path(__file__).parent / "data" / "mentors"
 ENV_PATH = Path(__file__).parent / ".env"
@@ -25,13 +24,22 @@ def load_local_env() -> None:
         os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
+load_local_env()
+
+if not os.getenv("GEMINI_API_KEY"):
+    raise RuntimeError("GEMINI_API_KEY is required for the Meantor backend")
+
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
 def create_app() -> FastAPI:
-    load_local_env()
+    logging.basicConfig(level=logging.INFO)
 
-    if not os.getenv("GEMINI_API_KEY"):
-        raise RuntimeError("GEMINI_API_KEY is required for the Meantor backend")
-
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    from models.schemas import HealthResponse
+    from routes.chat import router as chat_router
+    from routes.interview import router as interview_router
+    from routes.mentors import router as mentors_router
+    from routes.upload import router as upload_router
 
     app = FastAPI(
         title="Meantor API",
@@ -41,7 +49,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173"],
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -51,7 +59,18 @@ def create_app() -> FastAPI:
     def health() -> HealthResponse:
         return HealthResponse(status="ok")
 
+    app.include_router(upload_router)
+    app.include_router(mentors_router)
+    app.include_router(chat_router)
+    app.include_router(interview_router)
+
     return app
 
 
 app = create_app()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
