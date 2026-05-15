@@ -1,0 +1,160 @@
+---
+description: Meantor frontend design system — Forest Deep emerald, Verdant gradient, glassmorphism, pill shape language. Stack is React (Vite) + Tailwind + shadcn/ui. Always follow when writing or editing UI/CSS/HTML/JSX/TSX/Vue/Svelte.
+globs: **/*.{css,scss,sass,less,html,htm,jsx,tsx,js,ts,vue,svelte,astro,mdx}
+alwaysApply: true
+---
+
+# Frontend Rules
+- Use **Tailwind** + **shadcn/ui** for speed.
+- Priority: Working local CRUD beats complex state management.
+
+# Meantor Frontend Design System
+
+You are working in **Meantor**, which uses a locked design system on a **React (Vite) + Tailwind CSS + shadcn/ui** stack. Read this before writing any UI.
+
+**Canonical sources** (always defer to these on conflicts):
+- **App-ready stylesheet:** [`design-system/tokens.css`](mdc:design-system/tokens.css) — import this; don't redefine tokens
+- Full spec: [`design-system/DESIGN.md`](mdc:design-system/DESIGN.md)
+- Visual reference: [`design-system/reference.html`](mdc:design-system/reference.html) + [`design-system/reference.css`](mdc:design-system/reference.css)
+
+## Stack integration
+
+- **Tokens entry point:** `design-system/tokens.css`. Import it from `src/index.css` BEFORE the `@tailwind` directives (v3) or BEFORE `@import "tailwindcss"` (v4). The file's top-of-file comment has the exact `tailwind.config` snippet — use it verbatim.
+- **shadcn semantic tokens** (`--background`, `--foreground`, `--primary`, `--card`, `--popover`, `--border`, `--input`, `--ring`, `--destructive`, `--muted`, `--accent`, `--chart-*`, `--radius`) are all declared in HSL channel format. Wire them in `tailwind.config.ts` as `'hsl(var(--primary) / <alpha-value>)'` so Tailwind alpha modifiers (e.g. `bg-primary/50`) work.
+- **Dark mode:** support BOTH `.dark` class (shadcn / next-themes default) AND `[data-theme="dark"]` (Meantor reference style). `tokens.css` already handles both. Set `darkMode: ['class', '[data-theme="dark"]']` in tailwind.config.
+- **Two ways to render a button** (both legitimate):
+  1. shadcn `<Button>` — picks up `--primary` automatically, gets our brand color but stays rectangular.
+  2. Pill-shape Meantor button — use `<button className="btn-meantor btn-meantor-primary">` OR `<Button className={cn("btn-meantor btn-meantor-gradient")}>` to compose.
+- **Global effects:** mount `<div className="grain-overlay" />` and `<div className="mesh-bg" />` ONCE near the app root.
+
+## Identity (locked, do not change)
+
+- **Brand color:** Forest Deep emerald — `#059669` (`--brand-500`, RGB `5, 150, 105`)
+- **Gradient:** Verdant — `linear-gradient(135deg, #84CC16, #10B981, #047857)` (lime → emerald → forest)
+- **Font:** Plus Jakarta Sans (weights 300–800), single family, no fallbacks beyond `system-ui, -apple-system, sans-serif`
+- **Shape language:** Pill / Capsule — all interactive elements get `border-radius: 100px`
+- **Material:** Glassmorphism only — no flat opaque cards
+- **Theme:** Dark-first, full light-mode parity via `[data-theme="dark"|"light"]` on `<html>`
+
+## CSS Custom Properties
+
+All tokens (Meantor primitives + shadcn semantic tokens) are declared in `design-system/tokens.css`. **Never redeclare them in app files.** Just `@import` the file from your entry CSS and the variables are available everywhere.
+
+Quick reference of what's available — use these names exactly, don't invent variants:
+
+**Meantor primitives** (use in custom CSS / non-shadcn components):
+`--brand-{50..900}`, `--brand`, `--brand-rgb`, `--verdant`, `--verdant-90`, `--verdant-180`, `--grad-{1,2,3}`, `--signal-{success,warning,error,info}`, `--font-sans`, `--font-mono`, `--space-{1..20}`, `--radius-{sm,md,lg,xl,pill}`, `--transition-{fast,default,smooth}`, `--bg-base`, `--text-primary`, `--text-secondary`, `--text-muted`, `--accent-glow`, `--glass-{default,liquid,fluent}-bg`, `--glass-border{,-strong,-fluent}`, `--border-{subtle,default,strong}`, `--input-bg`, `--mesh-{a,b,c}`.
+
+**shadcn semantic** (HSL channels — use in `tailwind.config` mappings + shadcn components):
+`--background`, `--foreground`, `--card`, `--card-foreground`, `--popover`, `--popover-foreground`, `--primary`, `--primary-foreground`, `--secondary`, `--secondary-foreground`, `--muted`, `--muted-foreground`, `--accent`, `--accent-foreground`, `--destructive`, `--destructive-foreground`, `--success`, `--warning`, `--info`, `--border`, `--input`, `--ring`, `--chart-{1..5}`, `--radius`.
+
+> `--primary` maps to brand-500 (`hsl(161 94% 30%)`). `--success` is a DIFFERENT green (`hsl(142 71% 45%)` ≈ `#22C55E`) — never substitute one for the other.
+
+## Surfaces — pick exactly one per element
+
+Never stack glass recipes. Pick **one**:
+
+- `glass-default` — primary content cards, dashboards, panels. `blur(24px)`.
+- `glass-liquid` — modals, tooltips, floating elements. `blur(40px) saturate(1.8)` + diagonal specular streak.
+- `glass-fluent` — navigation, toolbars, sidebars. `blur(30px) saturate(1.5)`.
+
+Every page MUST include:
+1. `.grain-overlay` — fixed `position`, `opacity: 0.035`, `z-index: 9999`, `pointer-events: none`, `mix-blend-mode: overlay`.
+2. `.mesh-bg` — fixed, `z-index: -1`, radial-gradient mesh on top of `--bg-base`.
+
+## Edge Lighting
+
+- Desktop default: `.edge-top-highlight` — bright specular line that appears on hover.
+- Mobile / emphasis: `.edge-full-glow` — always-on emerald halo (uses `--brand-rgb`).
+- Responsive: in `@media (max-width:768px)`, swap `.edge-top-highlight` to always-on glow.
+
+## Components
+
+`tokens.css` ships ready-to-use classes under `@layer components`. They're suffixed with `-meantor-` so they don't clash with shadcn's internal Tailwind composition. Use them on raw elements, OR compose with shadcn components via `cn()`.
+
+| Element | Classes | Notes |
+|---|---|---|
+| Primary button | `.btn-meantor .btn-meantor-primary` | Filled `--brand`, white text, brand-glow shadow |
+| Premium CTA | `.btn-meantor .btn-meantor-gradient` | Verdant gradient fill, `font-weight: 700` |
+| Secondary button | `.btn-meantor .btn-meantor-secondary` | Transparent, 1.5px brand border, brand text |
+| Ghost button | `.btn-meantor .btn-meantor-ghost` | Transparent, subtle border, secondary text |
+| Small / Large button | add `.btn-meantor-sm` / `.btn-meantor-lg` | |
+| Filled badge | `.badge-meantor .badge-meantor-filled` | |
+| Outline badge | `.badge-meantor .badge-meantor-outline` | |
+| Subtle badge | `.badge-meantor .badge-meantor-subtle` | `--accent-glow` bg, brand text |
+| Gradient badge | `.badge-meantor .badge-meantor-gradient` | |
+| Success/Warning/Error/Info badge | `.badge-meantor-{success,warning,error,info}` | Signal colors, NOT brand |
+| Pill input | `.input-meantor` | Pill radius, focus ring uses `--accent-glow` |
+| Card wrapper | `.card-meantor` (+ `.card-meantor-header`, `.card-meantor-title`, `.card-meantor-body`, `.card-meantor-footer`) | Compose with a glass class for the surface |
+
+**Composition pattern** (shadcn `<Button>` + pill shape):
+```tsx
+<Button className={cn("btn-meantor btn-meantor-gradient")}>Continue</Button>
+```
+
+**Composition pattern** (shadcn `<Card>` + glass + edge lighting):
+```tsx
+<Card className="glass-default edge-top-highlight card-meantor">
+  <CardHeader>...</CardHeader>
+  <CardContent>...</CardContent>
+</Card>
+```
+
+All buttons / badges / inputs / chips: `border-radius: var(--radius-pill)` (100px). No exceptions.
+
+**Utility helpers** (in `@layer utilities`): `.bg-verdant`, `.bg-verdant-90`, `.bg-verdant-180`, `.text-brand`, `.border-brand`, `.shadow-brand`, `.shadow-brand-lg`, `.glow-brand`, `.rounded-pill`, `.ease-swift`, `.ease-smooth`, `.hover-lift-sm`, `.hover-lift-md`.
+
+## Type Scale
+
+Use these class patterns or the equivalent inline sizes; never invent new sizes:
+
+`type-display-xl` 72/1.0/-0.04em · `type-display-lg` 48/1.1/-0.03em · `type-heading-lg` 32/1.2/-0.02em · `type-heading-md` 24/1.3/-0.02em · `type-heading-sm` 20/1.4/-0.01em · `type-body-lg` 18/1.7 · `type-body-md` 16/1.6 · `type-body-sm` 14/1.5 · `type-caption` 12/1.4/+0.06em uppercase · `type-overline` 11/1.3/+0.08em uppercase.
+
+For hero/display headings, apply `.gradient-text` to clip the Verdant gradient to text.
+
+## Spacing (4px scale)
+
+`--space-1` 4 · `--space-2` 8 · `--space-3` 12 · `--space-4` 16 · `--space-5` 20 · `--space-6` 24 · `--space-8` 32 · `--space-10` 40 · `--space-12` 48 · `--space-16` 64 · `--space-20` 80. Stick to these — no arbitrary `padding: 17px`.
+
+## Motion
+
+Hover patterns:
+- Buttons: `translateY(-1px)` + enhanced shadow
+- Cards: `translateY(-4px)` + edge light appear (use `--transition-smooth`)
+- Text/links: color only, `--transition-fast`
+
+Forbidden: spring physics, animations > 500ms, bounce/elastic easing, parallax.
+
+## DO
+
+- Import `design-system/tokens.css` once at the app entry; don't redeclare its variables
+- Use `--brand-*` tokens, never hardcode `#059669` or other emerald hex values
+- Use `rgba(var(--brand-rgb), <alpha>)` for translucent brand shadows/glows
+- Use shadcn components when they exist (`<Button>`, `<Card>`, `<Input>`, etc.) and re-skin via the CSS variables in `tokens.css` rather than rebuilding from scratch
+- Compose pill shape onto shadcn via `cn("btn-meantor btn-meantor-primary")` when you need the Meantor look
+- Add `.grain-overlay` + `.mesh-bg` once near the app root (e.g. in `App.tsx` or a layout component)
+- Use `--signal-success` for success states (NEVER `--brand-500` — they are different greens for a reason)
+- Test both dark (`.dark` / `[data-theme="dark"]`) and light themes for every new component
+- Use pill radius (`--radius-pill`) on all interactive elements
+- Use Tailwind utilities for layout (`flex`, `grid`, `gap-*`, `p-*`) — don't fight the framework
+
+## DON'T
+
+- Don't redeclare tokens in `src/index.css` — import `tokens.css` instead
+- Don't introduce accent hues beyond the Forest Deep palette and the four `--signal-*` colors
+- Don't mix border-radius styles at the same level (no pill + sharp rectangles together)
+- Don't use flat opaque cards — always pick a glass recipe (`.glass-default`, `.glass-liquid`, `.glass-fluent`)
+- Don't use the Verdant gradient for large background fills — it's an accent only (badges, bars, CTAs, gradient text)
+- Don't apply grain at `opacity > 0.05` — it should be felt, not seen
+- Don't add new font families — Plus Jakarta Sans is the only one
+- Don't invent new spacing values — use Tailwind's `p-*`/`m-*`/`gap-*` (which inherit our 4px scale) or `var(--space-*)`
+- Don't use `--brand-500` / `--primary` for success/positive semantics — use `--signal-success` / `--success`
+- Don't rename `--brand-*`, `--verdant`, `--signal-*`, or any shadcn semantic tokens — downstream code depends on them
+- Don't install another design-system / component library (no Material UI, Chakra, Mantine, Ant) — shadcn + this system is the only UI layer
+
+## When in doubt
+
+1. Open `design-system/reference.html` in a browser to see the rendered system.
+2. Search `design-system/tokens.css` for the closest existing class and reuse / compose it.
+3. Read `design-system/DESIGN.md` for the rationale behind a constraint.
+4. If a need is genuinely not covered (e.g., a new chart type), propose an addition to `tokens.css` rather than silently breaking the language.
