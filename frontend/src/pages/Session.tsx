@@ -56,7 +56,7 @@ export function Session({
           </button>
           <div>
             <p className="type-overline text-brand">Session</p>
-            <h1 className="type-heading-md gradient-text">Meantor</h1>
+            <h1 className="type-heading-md gradient-text">Mentor.me</h1>
           </div>
         </div>
         <div className="flex flex-col items-end gap-2">

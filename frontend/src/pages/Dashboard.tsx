@@ -95,7 +95,7 @@ export function Dashboard({
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-2xl">
             <p className="type-overline text-brand">Your mentor board</p>
-            <h1 className="type-display-lg gradient-text mt-2">Meantor</h1>
+            <h1 className="type-display-lg gradient-text mt-2">Mentor.me</h1>
             <p className="type-body-lg mt-4 text-[color:var(--text-secondary)]">
               Upload LinkedIn PDFs, activate up to three voices, then enter session for chat and mock
               interviews.
