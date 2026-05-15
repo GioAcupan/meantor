@@ -9,6 +9,8 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 from typing import Any
 
 from fastapi import HTTPException
@@ -25,7 +27,26 @@ if not _API_KEY:
 _MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 _client = genai.Client(api_key=_API_KEY)
 
+# Minimum seconds between successive Gemini call starts. Free tier for
+# gemini-2.5-flash-lite is 10 RPM (strict spacing = 6s). 1.5s combined with
+# normal call latency (1–3s) keeps single-user bursts under the limit.
+# Override via GEMINI_MIN_INTERVAL_S in .env for harder guarantees.
+_MIN_INTERVAL_S = float(os.environ.get("GEMINI_MIN_INTERVAL_S", "1.5"))
+_call_lock = threading.Lock()
+_last_call_start = 0.0
+
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+
+
+def _throttle() -> None:
+    """Block until at least _MIN_INTERVAL_S has passed since the last call start."""
+    global _last_call_start
+    with _call_lock:
+        wait = (_last_call_start + _MIN_INTERVAL_S) - time.monotonic()
+        if wait > 0:
+            logger.debug("Gemini throttle: sleeping %.2fs", wait)
+            time.sleep(wait)
+        _last_call_start = time.monotonic()
 
 
 def _call(system: str, user: str, temperature: float, json_mode: bool) -> str:
@@ -35,6 +56,8 @@ def _call(system: str, user: str, temperature: float, json_mode: bool) -> str:
     }
     if json_mode:
         config_kwargs["response_mime_type"] = "application/json"
+
+    _throttle()
 
     try:
         response = _client.models.generate_content(
