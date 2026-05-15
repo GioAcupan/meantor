@@ -7,6 +7,9 @@ alwaysApply: true
 # Frontend Rules
 - Use **Tailwind** + **shadcn/ui** for speed.
 - Priority: Working local CRUD beats complex state management.
+- Product scope: mentor dashboard, PDF-uploaded mentors, tabbed session view, unified conversation thread, persona sliders, non-streaming multi-mentor responses, and a 5-question mock interview flow.
+- Preserve local app state with React primitives (`useState` / `useReducer`) unless the project has already introduced a different pattern.
+- Use vanilla `fetch()` for API calls. Do not add Axios, TanStack Query, Redux, Zustand, or another state/data library unless explicitly requested.
 
 # Meantor Frontend Design System
 
@@ -124,6 +127,67 @@ Hover patterns:
 - Text/links: color only, `--transition-fast`
 
 Forbidden: spring physics, animations > 500ms, bounce/elastic easing, parallax.
+
+## Sprint Product Contract
+
+Use these product constraints when building the mentor workflow. If this section conflicts with the Meantor design system above, the design system wins for visual language, tokens, theme behavior, fonts, radius, and surfaces.
+
+### Pages
+
+- Dashboard (`/`): mentor management hub for PDF upload, mentor cards, activation, and deletion. It does not include chat.
+- Session (`/session`): unified conversation interface with active mentor context, mode tabs, persona controls, shared thread, and mode-specific input flows.
+
+### Dashboard Requirements
+
+- Header shows Meantor branding and a short tagline.
+- Mentor grid is responsive and renders one `MentorCard` per mentor.
+- Upload control accepts PDFs only, shows loading state, and adds the mentor on success.
+- Enter Session action is disabled with zero active mentors and enabled with one to three active mentors.
+- `MentorCard` shows an avatar/initial, name, headline, short personality summary, activation switch, and delete action with confirmation.
+- Enforce a maximum of three active mentors. When three are active, disabled inactive switches should communicate that limit.
+
+### Session Requirements
+
+- Top bar shows active mentor avatars/names.
+- Tabs are `Mentor Chat` and `INTERN-View`.
+- Persona controls change by tab:
+  - Mentor Chat: warmth, directness, challenge level, formality, detail depth.
+  - INTERN-View: difficulty, followup depth, friendliness, specificity, pressure.
+- Persona sliders use a 0-100 UI mapped to 0.0-1.0 values and include reset-to-defaults behavior.
+- The conversation history is unified across Mentor Chat and INTERN-View.
+- Preserve tab state. Do not lose in-progress chat/interview state when switching tabs.
+
+### Mentor Chat
+
+- Send messages to `/api/chat` with active mentor IDs, message history, and mentor persona values.
+- Responses are regular JSON, not SSE/streaming.
+- Show loading state while waiting and append all mentor responses together when the response completes.
+- Starter chips may appear before the first message and should disappear after any message is sent.
+
+### INTERN-View
+
+- Interview setup captures role title, company name, and interview type (`Technical`, `Behavioral`, or `Mix`).
+- Active interview flow has five questions, each with question text, question type, attribution, answer textarea, inline feedback, and next-question action.
+- Completion shows final feedback and a session summary with overall assessment, strengths, weaknesses, and board notes.
+- Feedback is qualitative tips/approach guidance only. Do not add answer scoring unless explicitly requested.
+
+### API Contract
+
+Base URL for local development is `http://localhost:8000`.
+
+- `uploadPDF(file)` -> `POST /api/upload`
+- `getMentors()` -> `GET /api/mentors`
+- `deleteMentor(id)` -> `DELETE /api/mentors/{id}`
+- `chat(activeMentorIds, messages, persona)` -> `POST /api/chat`
+- `startInterview(activeMentorIds, role, company, type, interviewPersona)` -> `POST /api/interview/start`
+- `nextQuestion(sessionId, activeMentorIds, answer, questionNum, type, interviewPersona)` -> `POST /api/interview/next`
+- `finalFeedback(sessionId, activeMentorIds, answer)` -> `POST /api/interview/feedback`
+- `interviewSummary(sessionId, activeMentorIds, qaPairs, role, company)` -> `POST /api/interview/summary`
+
+### Product Boundaries
+
+- Do not add auth/login, mentor profile editing, custom persona creation, board synthesis, drag-and-drop upload, or SSE/streaming unless explicitly requested.
+- Keep the app simple enough for local CRUD-first iteration.
 
 ## DO
 
