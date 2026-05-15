@@ -10,6 +10,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -20,7 +21,7 @@ import urllib.error
 
 BASE_URL = "http://127.0.0.1:8000"
 MENTORS_DIR = Path(__file__).resolve().parent.parent / "data" / "mentors"
-BURST_CALLS = 12
+BURST_CALLS = int(os.environ.get("PROBE_BURST_CALLS", "12"))
 REQUEST_TIMEOUT_S = 60
 
 
